@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Which College Majors Lead to Higher Salaries?</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f4f6f8;
+      color: #222;
+    }
+
+    .section {
+      padding: 2rem 1rem;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      text-align: center;
+      margin: 0 0 1.5rem;
+      font-size: clamp(1.5rem, 3vw, 2.3rem);
+    }
+
+    .columns {
+      display: flex;
+      gap: 24px;
+      align-items: stretch;
+    }
+
+    .column {
+      flex: 1;
+    }
+
+    .description {
+      background: white;
+      border-radius: 14px;
+      padding: 1.25rem;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+      line-height: 1.6;
+    }
+
+    .chart-area {
+      background: white;
+      border-radius: 14px;
+      padding: 1rem;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+    }
+
+    .filter {
+      text-align: center;
+      margin-bottom: 0.75rem;
+    }
+
+    .filter label {
+      font-weight: bold;
+      margin-right: 0.5rem;
+    }
+
+    select {
+      padding: 0.45rem 0.7rem;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 0.95rem;
+    }
+
+    #chart-container {
+      width: 100%;
+      height: 62vh;
+      min-height: 360px;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .bar {
+      fill: steelblue;
+    }
+
+    .bar:hover {
+      fill: #2c6aa0;
+    }
+
+    .axis text {
+      font-size: 12px;
+    }
+
+    .axis path,
+    .axis line {
+      stroke: #888;
+    }
+
+    .value-label {
+      font-size: 11px;
+      fill: #333;
+    }
+
+    .chart-title {
+      font-size: 15px;
+      font-weight: bold;
+      fill: #222;
+    }
+
+    .tooltip {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+      background: rgba(20, 20, 20, 0.95);
+      color: white;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.4;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    }
+
+    @media (max-width: 768px) {
+      .columns {
+        flex-direction: column;
+      }
+
+      .section {
+        padding: 1rem;
+      }
+
+      #chart-container {
+        height: 58vh;
+        min-height: 320px;
+      }
+
+      .axis text {
+        font-size: 10px;
+      }
+
+      .value-label {
+        font-size: 10px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      #chart-container {
+        height: 56vh;
+        min-height: 300px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <div class="container">
+      <h1>Which College Majors Lead to Higher Salaries?</h1>
+
+      <div class="columns">
+        <div class="column description">
+          <p>
+            This chart compares median salaries across college majors within a selected major category.
+            Use the dropdown to explore which majors tend to earn more and compare salary differences
+            across related fields.
+          </p>
+          <p>
+            The visualization adapts to smaller screens by resizing the chart, reducing clutter, and
+            showing fewer bars when screen space is limited. Hover over a bar to see the exact major
+            and salary value.
+          </p>
+        </div>
+
+        <div class="column chart-area">
+          <div class="filter">
+            <label for="category">Select Major Category:</label>
+            <select id="category"></select>
+          </div>
+
+          <div id="chart-container">
+            <svg id="bar-chart"></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    let cachedData = [];
+    const tooltip = d3.select("#tooltip");
+
+    d3.csv("all-ages.csv")
+      .then((data) => {
+        data.forEach((d) => {
+          d.Median = +d.Median;
+        });
+
+        cachedData = data;
+
+        const categories = [...new Set(data.map((d) => d.Major_category))].sort();
+        drawDropdown(categories);
+        drawChart(categories[0]);
+      })
+      .catch((error) => {
+        console.error("Error loading the data:", error);
+      });
+
+    function drawDropdown(categories) {
+      const dropdown = d3.select("#category");
+
+      dropdown
+        .selectAll("option")
+        .data(categories)
+        .join("option")
+        .attr("value", (d) => d)
+        .text((d) => d);
+
+      dropdown.on("change", function () {
+        drawChart(this.value);
+      });
+    }
+
+    function drawChart(selectedCategory) {
+      const container = document.getElementById("chart-container");
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+
+      const isSmall = width < 700;
+      const isVerySmall = width < 500;
+
+      const filteredData = cachedData
+        .filter((d) => d.Major_category === selectedCategory)
+        .sort((a, b) => d3.descending(a.Median, b.Median))
+        .slice(0, isVerySmall ? 8 : isSmall ? 10 : 16);
+
+      const longestMajor = d3.max(filteredData, d => d.Major.length) || 10;
+      const dynamicLeft = Math.min(Math.max(longestMajor * 6.5, 120), isVerySmall ? 180 : 260);
+
+      const margin = {
+        top: 50,
+        right: isVerySmall ? 55 : 80,
+        bottom: 45,
+        left: dynamicLeft
+      };
+
+      const innerWidth = width - margin.left - margin.right;
+      const innerHeight = height - margin.top - margin.bottom;
+
+      const svg = d3
+        .select("#bar-chart")
+        .attr("viewBox", `0 0 ${width} ${height}`)
+        .attr("preserveAspectRatio", "xMidYMid meet");
+
+      svg.selectAll("*").remove();
+
+      const g = svg
+        .append("g")
+        .attr("transform", `translate(${margin.left},${margin.top})`);
+
+      const x = d3
+        .scaleLinear()
+        .domain([0, d3.max(filteredData, (d) => d.Median)])
+        .nice()
+        .range([0, innerWidth]);
+
+      const y = d3
+        .scaleBand()
+        .domain(filteredData.map((d) => d.Major))
+        .range([0, innerHeight])
+        .padding(0.16);
+
+      g.append("text")
+        .attr("class", "chart-title")
+        .attr("x", innerWidth / 2)
+        .attr("y", -18)
+        .attr("text-anchor", "middle")
+        .text(`${selectedCategory} Majors by Median Salary`);
+
+      g.append("g")
+        .attr("class", "axis axis--x")
+        .attr("transform", `translate(0,${innerHeight})`)
+        .call(
+          d3.axisBottom(x)
+            .ticks(isVerySmall ? 4 : 6)
+            .tickFormat((d) => `$${d / 1000}k`)
+        );
+
+      g.append("g")
+        .attr("class", "axis axis--y")
+        .call(d3.axisLeft(y))
+        .selectAll("text")
+        .style("font-size", isVerySmall ? "9px" : isSmall ? "10px" : "12px");
+
+      g.selectAll(".bar")
+        .data(filteredData)
+        .join("rect")
+        .attr("class", "bar")
+        .attr("x", 0)
+        .attr("y", (d) => y(d.Major))
+        .attr("height", y.bandwidth())
+        .attr("width", 0)
+        .on("mouseover", function (event, d) {
+          d3.select(this).attr("fill", "#2c6aa0");
+
+          tooltip
+            .style("opacity", 1)
+            .html(
+              `<strong>${d.Major}</strong><br>` +
+              `Category: ${d.Major_category}<br>` +
+              `Median Salary: $${d.Median.toLocaleString()}`
+            );
+        })
+        .on("mousemove", function (event) {
+          tooltip
+            .style("left", `${event.pageX + 12}px`)
+            .style("top", `${event.pageY - 18}px`);
+        })
+        .on("mouseout", function () {
+          d3.select(this).attr("fill", "steelblue");
+          tooltip.style("opacity", 0);
+        })
+        .transition()
+        .duration(700)
+        .attr("width", (d) => x(d.Median));
+
+      g.selectAll(".value-label")
+        .data(filteredData)
+        .join("text")
+        .attr("class", "value-label")
+        .attr("x", 0)
+        .attr("y", (d) => y(d.Major) + y.bandwidth() / 2 + 4)
+        .text((d) => `$${d.Median.toLocaleString()}`)
+        .transition()
+        .duration(700)
+        .attr("x", (d) => x(d.Median) + 6);
+
+      g.append("text")
+        .attr("x", innerWidth / 2)
+        .attr("y", innerHeight + 38)
+        .attr("text-anchor", "middle")
+        .style("font-size", isVerySmall ? "10px" : "12px")
+        .style("font-weight", "bold")
+        .text("Median Salary");
+
+      g.append("text")
+        .attr("transform", "rotate(-90)")
+        .attr("x", -innerHeight / 2)
+        .attr("y", -margin.left + 18)
+        .attr("text-anchor", "middle")
+        .style("font-size", isVerySmall ? "10px" : "12px")
+        .style("font-weight", "bold")
+        .text("Major");
+    }
+
+    function debounce(func, wait) {
+      let timeout;
+      return function (...args) {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => func.apply(this, args), wait);
+      };
+    }
+
+    const debouncedResize = debounce(() => {
+      const selectedCategory = d3.select("#category").node()?.value;
+      if (selectedCategory) {
+        drawChart(selectedCategory);
+      }
+    }, 150);
+
+    window.addEventListener("resize", debouncedResize);
+  </script>
+</body>
+</html>
